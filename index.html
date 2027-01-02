@@ -13,9 +13,9 @@ video{position:fixed;width:2px;height:2px;opacity:0}
 </head>
 <body>
 <div id="menu">
-<h1>Selva VR</h1><p>Versão 8</p>
+<h1>Selva VR</h1><p>Versão 9</p>
 <p>Deite o celular, toque em começar e coloque no VR Box com a câmera traseira descoberta.</p>
-<p>Para andar, balance a mão para baixo com força.</p><p>Aproxime a mão de uma superfície e feche o punho para agarrar. Puxe a mão para se mover e solte no meio do movimento para pegar impulso.</p>
+<p>Apoie a mão no chão e empurre para trás, como se remasse. Levante a mão para soltar. Nas paredes, puxe para baixo para subir.</p>
 <p><label>Mãos <select id="uso"><option value="2">as duas</option><option value="d">só a direita</option><option value="e">só a esquerda</option></select></label></p>
 <p><label>Gráficos <select id="graf"><option value=".6">baixo</option><option value=".75" selected>médio</option><option value="1">alto</option></select></label></p>
 <p><label>Distância entre imagens <input id="dist" type="range" min="-0.2" max="0.2" step="0.02" value="0"></label></p>
@@ -115,7 +115,7 @@ function look(){
   cam.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(V().set(0,1,0),yawOff));
 }
 
-let ocupado=false,pose,impulso=0;
+let segurava=false,ocupado=false,pose,impulso=0;
 function track(t){
   const v=$('v');
   if(ocupado||v.currentTime===lastVideo||t-ultimo<33)return;
@@ -132,52 +132,56 @@ function aplicar(achadas){
     if(m.g.visible){const dist=l=>centro(l).distanceTo(m.pos[9]);livres.forEach((l,i)=>{if(dist(l)<dist(livres[k]))k=i})}
     const lm=livres.splice(k,1)[0];
     const size=Math.max(Math.hypot((lm[9].x-lm[0].x)*w,(lm[9].y-lm[0].y)*h),1), d=THREE.MathUtils.clamp(.09*f/size,.2,.9)*2;
-    lm.forEach((p,i)=>m.pos[i].set((p.x-.5)*w*d/f,-(p.y-.5)*h*d/f,-d-p.z*w*d/f).applyQuaternion(pose));
+    lm.forEach((p,i)=>m.pos[i].set((p.x-.5)*w*d/f,-(p.y-.5)*h*d/f-.35,-d-p.z*w*d/f).applyQuaternion(pose));
     if(!m.g.visible){m.pos.forEach((p,i)=>m.g.children[i].position.copy(p));m.g.visible=true;m.ay=null}
     const y=-(lm[9].y-.5)*h*d/f, queda=m.ay===null?0:(m.ay-y)/Math.max((agora-m.visto)/1000,.03);
     m.ay=y;m.visto=agora;
     const dd=(a,b)=>Math.hypot((lm[a].x-lm[b].x)*w,(lm[a].y-lm[b].y)*h);
     const dobrados=[8,12,16,20].filter(i=>dd(i,0)<dd(i-2,0)*1.15).length;
     if(dobrados>=3)m.fechada=true;else if(dobrados<=1)m.fechada=false;
-    if(queda>.9&&chao&&!m.preso&&agora-impulso>250){
-      impulso=agora;
-      const yaw=new THREE.Euler().setFromQuaternion(cam.quaternion,'YXZ').y, forca=Math.min(3+queda*1.8,9);
-      vel.set(-Math.sin(yaw)*forca,4,-Math.cos(yaw)*forca);chao=false;
-    }
+
   });
 }
-function perto(p){
+function contato(a){
   for(const s of solids){
-    const q=V().set(THREE.MathUtils.clamp(p.x,s.x-s.w,s.x+s.w),THREE.MathUtils.clamp(p.y,s.b,s.h),THREE.MathUtils.clamp(p.z,s.z-s.d,s.z+s.d));
-    if(q.distanceTo(p)<.8)return true;
+    const q=V().set(THREE.MathUtils.clamp(a.x,s.x-s.w,s.x+s.w),THREE.MathUtils.clamp(a.y,s.b,s.h),THREE.MathUtils.clamp(a.z,s.z-s.d,s.z+s.d));
+    const n=a.clone().sub(q);
+    if(n.length()>.16)continue;
+    if(n.length()>.001)n.normalize();
+    else{
+      const faces=[[s.h-a.y,0,1,0],[a.y-s.b,0,-1,0],[s.x+s.w-a.x,1,0,0],[a.x-s.x+s.w,-1,0,0],[s.z+s.d-a.z,0,0,1],[a.z-s.z+s.d,0,0,-1]].sort((x,y)=>x[0]-y[0])[0];
+      n.set(faces[1],faces[2],faces[3]);q.copy(a).addScaledVector(n,faces[0]);
+    }
+    return {p:q.addScaledVector(n,.12),n};
   }
-  return false;
+  return null;
 }
 function fisica(t,dt){
-  const p=rig.position, ant=p.clone(), puxao=V();let presas=0;
+  const p=rig.position, ant=p.clone(), empurra=V();let toques=0;
   hands.forEach(m=>{
     if(m.g.visible&&t-m.visto>450){m.g.visible=false;m.fechada=false}
-    if(m.g.visible)m.pos.forEach((q,i)=>{const c=m.g.children[i].position;c.lerp(q,1-Math.exp(-(9+Math.min(c.distanceTo(q)*350,35))*dt))});
+    if(m.g.visible)m.pos.forEach((q,i)=>{const c=m.g.children[i].position;c.lerp(q,1-Math.exp(-(12+Math.min(c.distanceTo(q)*350,40))*dt))});
     rig.updateMatrixWorld(true);
     const a=m.g.children[9].getWorldPosition(V());
-    if(!m.fechada||!m.g.visible)m.preso=null;
-    else if(!m.preso&&perto(a)){m.preso=a.clone();vel.set(0,0,0)}
-    if(m.preso){puxao.add(m.preso.clone().sub(a));presas++}
-    m.marca.visible=m.g.visible&&(!!m.preso||perto(a));if(m.marca.visible)m.marca.position.copy(m.preso||a);
+    if(!m.g.visible||(m.preso&&(a.clone().sub(m.preso.p).dot(m.preso.n)>.12||a.distanceTo(m.preso.p)>1.2)))m.preso=null;
+    else if(!m.preso)m.preso=contato(a);
+    if(m.preso){empurra.add(m.preso.p.clone().sub(a));toques++}
+    m.marca.visible=!!m.preso;if(m.preso)m.marca.position.copy(m.preso.p);
   });
   if(votando){
     const i=paineis.findIndex(o=>hands.some(m=>m.g.visible&&m.fechada&&m.g.children[9].position.distanceTo(o.position)<.25));
     if(i>=0)trocar(i,t);
     return;
   }
-  if(presas){
-    puxao.divideScalar(presas).multiplyScalar(Math.min(1,dt*18));
-    p.add(puxao);
-    vel.lerp(puxao.divideScalar(dt).multiplyScalar(1.5).clampLength(0,10),.25);
+  if(toques){
+    empurra.divideScalar(toques).multiplyScalar(Math.min(1,dt*22)).clampLength(0,.25);
+    p.add(empurra);
+    vel.lerp(empurra.divideScalar(dt),.2).clampLength(0,8);
   }else{
+    if(segurava&&vel.length()>.4)vel.multiplyScalar(1.1).clampLength(0,8);
     vel.y-=9.8*dt;p.addScaledVector(vel,dt);
   }
-  chao=false;
+  segurava=toques>0;chao=false;
   for(const s of solids){
     const dx=p.x-s.x, dz=p.z-s.z, px=s.w+.3-Math.abs(dx), pz=s.d+.3-Math.abs(dz), pes=p.y-1.5;
     if(px<=0||pz<=0||pes>=s.h||p.y+.1<=s.b)continue;
@@ -185,7 +189,7 @@ function fisica(t,dt){
     else if(ant.y+.1<=s.b){p.y=s.b-.1;vel.y=Math.min(vel.y,0)}
     else if(px<pz){p.x+=(Math.sign(dx)||1)*px;vel.x=0}else{p.z+=(Math.sign(dz)||1)*pz;vel.z=0}
   }
-  if(chao&&!presas){const a=Math.exp(-5*dt);vel.x*=a;vel.z*=a}
+  if(chao&&!toques){const a=Math.exp(-5*dt);vel.x*=a;vel.z*=a}
   if(p.y<-5){p.set(0,1.5,0);vel.set(0,0,0)}
 }
 const OSSOS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17],[0,9],[0,13]], peca=new THREE.Object3D();
