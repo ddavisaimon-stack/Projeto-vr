@@ -31,6 +31,15 @@
   <button id="b-flat">Jogar na tela</button>
   <button id="b-xr" disabled>Entrar em WebXR</button>
   <p id="status">Carregando…</p>
+  <script>
+    (function () {
+      var st = document.getElementById('status');
+      function show(t) { st.textContent = t; }
+      addEventListener('error', function (e) { show('Erro: ' + (e.message || 'falha ao carregar')); });
+      addEventListener('unhandledrejection', function (e) { show('Erro: ' + e.reason); });
+      setTimeout(function () { if (st.textContent === 'Carregando…') show('O jogo não iniciou. Abra este link no Chrome e atualize a página.'); }, 12000);
+    })();
+  </script>
   <p>Tela: cada lado é uma mão; segure e arraste para baixo para avançar. Visor: segure o botão para dar braçadas e olhe para cima para abrir o menu. Computador: botões esquerdo e direito do mouse, Q/E giram, M abre o menu. Faça pausas se sentir enjoo.</p>
 </div>
 <div id="hud">
