@@ -1,202 +1,46 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Cidade VR</title>
+<title>Órbita VR</title>
+<meta name="claude:search" content="Ambiente VR no navegador com locomoção por braços e painéis flutuantes. Funciona na tela, em visores tipo Cardboard ou VRBox e em WebXR quando disponível.">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <style>
-body{margin:0;overflow:hidden;background:#17222b;color:#fff;font:16px system-ui,sans-serif}
-#menu{position:fixed;inset:0;overflow:auto;padding:24px;text-align:center;background:#17222b}
-button{font:700 20px system-ui;padding:14px 32px;border:0;border-radius:8px;background:#ffb000;color:#17222b}
-video{position:fixed;width:2px;height:2px;opacity:0}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0a0f24;color:#fff;font:16px system-ui,sans-serif}
+  canvas{display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+  button{font:600 16px system-ui;color:#fff;background:#253056;border:1px solid #35d0ba;border-radius:12px;padding:12px 16px;min-height:44px}
+  button:disabled{opacity:.4}
+  #start{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:safe center;gap:10px;padding:16px;background:#0a0f24e0;overflow:auto;text-align:center}
+  body.start #start{display:flex}
+  #start h1{margin:0;font-size:32px}
+  #start p{margin:0;max-width:34em;color:#c4d0ee;font-size:14px}
+  #hud,#hint{position:fixed;display:none}
+  body.flat #hud,body.cardboard #hud{display:flex}
+  #hud{top:8px;left:50%;transform:translateX(-50%);gap:8px;opacity:.85}
+  body.cardboard #hud{top:auto;bottom:2px;opacity:.35}
+  body.cardboard #b-left,body.cardboard #b-right,body.cardboard #b-menu{display:none}
+  body.flat #hint{display:block;bottom:8px;left:8px;right:8px;text-align:center;pointer-events:none;font-size:13px;text-shadow:0 1px 3px #000}
 </style>
 </head>
-<body>
-<div id="menu">
-<h1>Cidade VR</h1>
-<p>Deite o celular, toque em começar e coloque no VR Box com a câmera traseira descoberta.</p>
-<p>Teia: polegar, indicador e mindinho esticados. Punho puxa, mão aberta solta, joinha dá um mortal.</p>
-<button id="go">Começar</button>
-<p id="msg"></p>
+<body class="start">
+<canvas id="view"></canvas>
+<div id="start">
+  <h1>Órbita VR</h1>
+  <p>Mova-se empurrando o chão e as paredes com as mãos.</p>
+  <button id="b-vr">Entrar com visor (Cardboard / VRBox)</button>
+  <button id="b-flat">Jogar na tela</button>
+  <button id="b-xr" disabled>Entrar em WebXR</button>
+  <p id="status">Carregando…</p>
+  <p>Tela: cada lado é uma mão; segure e arraste para baixo para avançar. Visor: segure o botão para dar braçadas e olhe para cima para abrir o menu. Computador: botões esquerdo e direito do mouse, Q/E giram, M abre o menu. Faça pausas se sentir enjoo.</p>
 </div>
-<video id="v" playsinline muted></video>
-<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-<script>
-const $=id=>document.getElementById(id), V=()=>new THREE.Vector3();
-let renderer,scene,cam,rig,tracker,orient,last=0,lastVideo=-1;
-const hands=[];
-
-const solids=[],alvos=[],npcs=[],UP=new THREE.Vector3(0,1,0);
-let npcMesh,cabecas,vel=V(),chao=true,giro=0;
-function bloco(w,h,d,x,y,z,mat,solido=true){
-  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y+h/2,z);scene.add(m);
-  if(solido){solids.push({x,z,w:w/2,d:d/2,b:y,h:y+h});alvos.push(m)}return m;
-}
-const cor=c=>new THREE.MeshLambertMaterial({color:c});
-function janelas(base,ry){
-  const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');
-  x.fillStyle=base;x.fillRect(0,0,64,64);
-  for(let i=8;i<64;i+=28)for(let j=8;j<64;j+=28){x.fillStyle=Math.random()<.3?'#ffe08a':'#b9dcef';x.fillRect(i,j,18,18)}
-  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(3,ry);
-  return new THREE.MeshLambertMaterial({map:t});
-}
-function setup(){
-  renderer=new THREE.WebGLRenderer({antialias:false});
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));
-  document.body.appendChild(renderer.domElement);
-  scene=new THREE.Scene();scene.background=new THREE.Color(0x8ec5ee);scene.fog=new THREE.Fog(0x8ec5ee,80,480);
-  cam=new THREE.PerspectiveCamera(85,1,.05,600);
-  rig=new THREE.Group();rig.position.set(-30,1.6,0);rig.add(cam);scene.add(rig);
-  scene.add(new THREE.HemisphereLight(0xffffff,0x556070,1.05));
-  for(const s of [-1,1])bloco(240,1,480,s*135,-1,0,cor(0x4b5158),false);
-  bloco(30,.2,480,0,-2,0,cor(0x2478b5),false);
-  const mats=[janelas('#6d7f90',6),janelas('#a4705a',12),janelas('#3f5870',36)];
-  for(let x=-210;x<=210;x+=30)for(let z=-210;z<=210;z+=30){
-    if(Math.abs(x)<35||(x===-60&&z===0))continue;
-    const r=Math.random(), k=r<.45?0:r<.8?1:2;
-    bloco(16,[12,30,90][k]+Math.random()*[12,25,80][k],16,x,0,z,mats[k]);
-  }
-  const deck=cor(0x777f86), aco=cor(0xc8452f);
-  for(const z of [-120,0,120]){
-    bloco(46,.6,14,0,-.4,z,deck);
-    for(const x of [-11,11])for(const s of [-1,1])bloco(2,50,2,x,0,z+s*8,aco);
-    for(const s of [-1,1]){
-      bloco(24,2,2,0,46,z+s*8,aco);
-      const p=[[-23,1],[-11,50],[0,18],[11,50],[23,1]].map(([x,y])=>V().set(x,y,z+s*8));
-      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(p),new THREE.LineBasicMaterial({color:0x222222})));
-    }
-  }
-  npcMesh=new THREE.InstancedMesh(new THREE.CylinderGeometry(.25,.3,1.2,8),cor(0xffffff),90);
-  cabecas=new THREE.InstancedMesh(new THREE.SphereGeometry(.22,8,6),cor(0xf0c29a),90);
-  for(let i=0;i<90;i++){
-    const lado=i%2?1:-1;
-    npcs.push({x:lado*(45+30*(i%6)),z:Math.random()*420-210,v:(Math.random()<.5?-1:1)*(1+Math.random())});
-    if(i<12)npcs[i]={x:-15+Math.random()*30,z:[-120,0,120][i%3]+Math.random()*8-4,v:1.5,ponte:true};
-    npcMesh.setColorAt(i,new THREE.Color().setHSL(Math.random(),.7,.5));
-  }
-  npcMesh.frustumCulled=cabecas.frustumCulled=false;scene.add(npcMesh,cabecas);
-  for(let h=0;h<2;h++){
-    const g=new THREE.Group();
-    for(let i=0;i<21;i++)g.add(new THREE.Mesh(new THREE.SphereGeometry(.014,6,5),cor(h?0x8fe3c0:0xffd3b0)));
-    const fio=new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(),V()]),new THREE.LineBasicMaterial({color:0xffffff}));
-    g.visible=fio.visible=false;fio.frustumCulled=false;scene.add(g,fio);
-    hands.push({g,fio,web:null,len:0,gesto:'',puxa:false,solta:0});
-  }
-}
-addEventListener('deviceorientation',e=>{if(e.alpha!==null)orient=e});
-function look(){
-  if(!orient)return;
-  const r=THREE.MathUtils.degToRad, a=(screen.orientation?screen.orientation.angle:window.orientation)||0;
-  cam.quaternion.setFromEuler(new THREE.Euler(r(orient.beta),r(orient.alpha),-r(orient.gamma),'YXZ'))
-    .multiply(new THREE.Quaternion(-Math.SQRT1_2,0,0,Math.SQRT1_2))
-    .multiply(new THREE.Quaternion().setFromAxisAngle(V().set(0,0,1),-r(a)));
-}
-
-function gesto(lm,w,h){
-  const d=(a,b)=>Math.hypot((lm[a].x-lm[b].x)*w,(lm[a].y-lm[b].y)*h);
-  const [i,m,a,n]=[8,12,16,20].map(t=>d(t,0)>d(t-2,0)*1.15), pol=d(4,17)>d(2,17)*1.2;
-  if(!i&&!m&&!a&&!n)return pol&&(lm[2].y-lm[4].y)*h>d(0,9)*.4&&lm[4].y<lm[5].y?'like':'punho';
-  return i&&n&&!m&&!a&&pol?'teia':'';
-}
-function track(t){
-  const v=$('v');if(v.currentTime===lastVideo)return;lastVideo=v.currentTime;
-  const res=tracker.detectForVideo(v,t), w=v.videoWidth, h=v.videoHeight, f=w/2/Math.tan(THREE.MathUtils.degToRad(32.5));
-  rig.updateMatrixWorld(true);
-  hands.forEach((m,n)=>{
-    const lm=res.landmarks[n];
-    if(!lm){m.g.visible=false;m.puxa=false;if(m.web&&!m.solta)m.solta=t+600;m.gesto='';return}
-    const size=Math.max(Math.hypot((lm[9].x-lm[0].x)*w,(lm[9].y-lm[0].y)*h),1), d=THREE.MathUtils.clamp(.09*f/size,.2,.9)*1.4;
-    lm.forEach((p,i)=>m.g.children[i].position.copy(rig.worldToLocal(cam.localToWorld(V().set((p.x-.5)*w*d/f,-(p.y-.5)*h*d/f,-d-p.z*w*d/f)))));
-    if(m.g.parent!==rig)rig.add(m.g);m.g.visible=true;
-    const g=gesto(lm,w,h), novo=g!==m.gesto;m.gesto=g;m.puxa=g==='punho';
-    if(g==='teia'){
-      m.solta=0;
-      if(novo&&!m.web){
-        const o=cam.getWorldPosition(V()), dir=m.g.children[9].getWorldPosition(V()).sub(o).normalize();
-        const hit=new THREE.Raycaster(o,dir,1,250).intersectObjects(alvos)[0];
-        if(hit){m.web=hit.point.clone();m.len=rig.position.distanceTo(m.web)}
-      }
-    }else if(g==='punho')m.solta=0;
-    else if(m.web&&!m.solta)m.solta=t+350;
-    if(g==='like'&&novo&&!giro){giro=.001;if(chao){vel.y=9;chao=false}}
-  });
-}
-function fisica(t,dt){
-  const p=rig.position, ant=p.clone();
-  vel.y-=12*dt;
-  hands.forEach(m=>{
-    if(m.solta&&t>m.solta){m.web=null;m.solta=0}
-    m.fio.visible=!!m.web;if(!m.web)return;
-    const u=m.web.clone().sub(p), dist=u.length();u.normalize();
-    if(m.puxa){vel.addScaledVector(u,40*dt);m.len=Math.min(m.len,dist);chao=false}
-    if(dist>m.len){const r=vel.dot(u);if(r<0)vel.addScaledVector(u,-r);vel.addScaledVector(u,(dist-m.len)*8*dt)}
-    const a=m.g.visible?m.g.children[9].getWorldPosition(V()):p.clone().add(V().set(0,-.4,0));
-    m.fio.geometry.setFromPoints([a,m.web]);
-  });
-  const g=[...(navigator.getGamepads?navigator.getGamepads():[])].find(Boolean), dz=x=>Math.abs(x||0)>.2?x:0;
-  const yaw=new THREE.Euler().setFromQuaternion(cam.quaternion,'YXZ').y;
-  const anda=V().set(g?dz(g.axes[0]):0,0,g?dz(g.axes[1]):0).applyAxisAngle(UP,yaw).multiplyScalar(8);
-  if(chao){vel.x=anda.x;vel.z=anda.z}else vel.addScaledVector(anda,dt);
-  if(chao&&g&&g.buttons[0]?.pressed)vel.y=8;
-  vel.clampLength(0,45);p.addScaledVector(vel,dt);chao=false;
-  const pisa=y=>{p.y=y+1.6;vel.y=0;chao=true};
-  for(const s of solids){
-    const dx=p.x-s.x, dy=p.z-s.z, px=s.w+.4-Math.abs(dx), pz=s.d+.4-Math.abs(dy);
-    if(px<=0||pz<=0||p.y-1.6>=s.h||p.y<=s.b)continue;
-    if(ant.y-1.6>=s.h-.5)pisa(s.h);
-    else if(px<pz){p.x+=Math.sign(dx)*px;vel.x=0}else{p.z+=Math.sign(dy)*pz;vel.z=0}
-  }
-  if(Math.abs(p.x)>15&&p.y<1.6)pisa(0);
-  if(p.y<0){p.set(-30,1.6,0);vel.set(0,0,0);hands.forEach(m=>m.web=null)}
-  if(giro){giro+=dt*8;if(giro>=Math.PI*2)giro=0}
-  rig.quaternion.setFromAxisAngle(V().set(1,0,0).applyAxisAngle(UP,yaw),-giro);
-}
-const boneco=new THREE.Object3D();
-function andar(dt){
-  npcs.forEach((n,i)=>{
-    let y=0;
-    if(n.ponte){n.x+=n.v*dt;y=.2;if(Math.abs(n.x)>20)n.v*=-1}else{n.z+=n.v*dt;if(Math.abs(n.z)>220)n.v*=-1}
-    boneco.position.set(n.x,y+.6,n.z);boneco.updateMatrix();npcMesh.setMatrixAt(i,boneco.matrix);
-    boneco.position.y=y+1.4;boneco.updateMatrix();cabecas.setMatrixAt(i,boneco.matrix);
-  });
-  npcMesh.instanceMatrix.needsUpdate=cabecas.instanceMatrix.needsUpdate=true;
-}
-function frame(t){
-  const dt=Math.min((t-last)/1000,.033)||.016;last=t;
-  look();track(t);fisica(t,dt);andar(dt);
-  const w=innerWidth,h=innerHeight;
-  renderer.setSize(w,h,false);renderer.domElement.style.cssText='width:100vw;height:100vh';
-  renderer.setScissorTest(true);cam.aspect=w/2/h;cam.updateProjectionMatrix();
-  for(const e of [0,1]){
-    cam.position.set(e?.032:-.032,0,0).applyQuaternion(cam.quaternion);
-    renderer.setViewport(e*w/2,0,w/2,h);renderer.setScissor(e*w/2,0,w/2,h);renderer.render(scene,cam);
-  }
-  cam.position.set(0,0,0);
-}
-function step(texto,p,seg=30){
-  $('msg').textContent=texto;
-  return Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('parou em "'+texto+'"')),seg*1000))]);
-}
-$('go').onclick=async()=>{
-  $('go').disabled=true;$('msg').textContent='Carregando câmera e mãos...';
-  try{
-    if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission();
-    document.documentElement.requestFullscreen?.().then(()=>screen.orientation.lock('landscape')).catch(()=>{});
-    if(!isSecureContext||location.protocol!=='https:'||!navigator.mediaDevices)throw new Error('a página não está em um link https no navegador (endereço atual: '+location.protocol+')');
-    const v=$('v');
-    v.srcObject=await step('1/4: pedindo a câmera (toque em Permitir)',navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:640,height:480}}));
-    await step('2/4: ligando a câmera',v.play());
-    const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
-    const m=await step('3/4: baixando o rastreador',import(base+'/vision_bundle.mjs'),60);
-    const files=await step('3/4: preparando o rastreador',m.FilesetResolver.forVisionTasks(base+'/wasm'),60);
-    const criar=delegate=>m.HandLandmarker.createFromOptions(files,{
-      baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate},
-      runningMode:'VIDEO',numHands:2});
-    tracker=await step('4/4: baixando o modelo das mãos',criar('GPU'),60).catch(()=>step('4/4: tentando sem a placa de vídeo',criar('CPU'),90));
-    setup();$('menu').remove();renderer.setAnimationLoop(frame);
-    navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{});
-  }catch(e){$('msg').textContent='Não abriu: '+e.message+'. Abra o link no Chrome, permita a câmera e confira a internet.';$('go').disabled=false}
-};
-</script>
+<div id="hud">
+  <button id="b-left" aria-label="Girar à esquerda">◀</button>
+  <button id="b-menu">Menu</button>
+  <button id="b-right" aria-label="Girar à direita">▶</button>
+  <button id="b-center">Centrar</button>
+  <button id="b-exit">Sair</button>
+</div>
+<div id="hint">Segure um lado da tela e arraste para baixo para se puxar</div>
+<script type="module" src="/src/main.ts"></script>
 </body>
 </html>
