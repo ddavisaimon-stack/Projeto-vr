@@ -13,11 +13,11 @@ video{position:fixed;width:2px;height:2px;opacity:0}
 </head>
 <body>
 <div id="menu">
-<h1>Selva VR</h1><p>Versão 7</p>
+<h1>Selva VR</h1><p>Versão 8</p>
 <p>Deite o celular, toque em começar e coloque no VR Box com a câmera traseira descoberta.</p>
-<p>Aproxime a mão de uma superfície e feche o punho para agarrar. Puxe a mão para se mover e solte no meio do movimento para pegar impulso.</p>
+<p>Para andar, balance a mão para baixo com força.</p><p>Aproxime a mão de uma superfície e feche o punho para agarrar. Puxe a mão para se mover e solte no meio do movimento para pegar impulso.</p>
 <p><label>Mãos <select id="uso"><option value="2">as duas</option><option value="d">só a direita</option><option value="e">só a esquerda</option></select></label></p>
-<p><label>Gráficos <select id="graf"><option value=".7">baixo</option><option value=".9" selected>médio</option><option value="1.3">alto</option></select></label></p>
+<p><label>Gráficos <select id="graf"><option value=".6">baixo</option><option value=".75" selected>médio</option><option value="1">alto</option></select></label></p>
 <p><label>Distância entre imagens <input id="dist" type="range" min="-0.2" max="0.2" step="0.02" value="0"></label></p>
 <button id="go">Começar</button>
 <p id="msg"></p>
@@ -33,9 +33,18 @@ const solids=[],alvos=[],UP=new THREE.Vector3(0,1,0);
 let vel=V(),chao=true,yawOff=0,maos=[],ceu,rt,telaCena,telaCam,lente;
 const cor=c=>new THREE.MeshLambertMaterial({color:c});
 const geo=new THREE.BoxGeometry(1,1,1);
+let lotes;
 function bloco(w,h,d,x,y,z,mat){
-  const m=new THREE.Mesh(geo,mat);m.scale.set(w,h,d);m.position.set(x,y+h/2,z);mapa.add(m);
-  solids.push({x,z,w:w/2,d:d/2,b:y,h:y+h});return m;
+  (lotes.get(mat)||lotes.set(mat,[]).get(mat)).push([x,y+h/2,z,w,h,d]);
+  solids.push({x,z,w:w/2,d:d/2,b:y,h:y+h});
+}
+function juntar(){
+  const o=new THREE.Object3D();
+  lotes.forEach((l,mat)=>{
+    const im=new THREE.InstancedMesh(geo,mat,l.length);
+    l.forEach(([x,y,z,w,h,d],i)=>{o.position.set(x,y,z);o.scale.set(w,h,d);o.updateMatrix();im.setMatrixAt(i,o.matrix)});
+    im.frustumCulled=false;mapa.add(im);
+  });
 }
 let mapa,placa,votando=0,fim=0,atual=0,ultimoSeg=-1,paineis=[];
 const NOMES=['Floresta','Caverna','Cânion'];
@@ -46,19 +55,21 @@ function texto(w,h){
   return o;
 }
 function carregar(n){
-  if(mapa)scene.remove(mapa);mapa=new THREE.Group();scene.add(mapa);solids.length=0;atual=n;
+  if(mapa)scene.remove(mapa);mapa=new THREE.Group();scene.add(mapa);solids.length=0;atual=n;lotes=new Map();
   const ceuCor=[0x9fd8e8,0x14121f,0xf2b079][n];scene.background.set(ceuCor);scene.fog.color.set(ceuCor);
   const chaoM=cor([0x4d8a45,0x4b4350,0xc98a55][n]), parede=cor([0x8b8178,0x5d5368,0xa65a3a][n]), tronco=cor(0x7a5234), folha=cor(0x2f7d46), tabua=cor(0xc09255);
   const cristal=new THREE.MeshBasicMaterial({color:0x59e0d0});
-  bloco(60,1,60,0,-1,0,chaoM);
-  for(const k of [-1,1]){bloco(1,14,60,k*30,0,0,parede);bloco(60,14,1,0,0,k*30,parede)}
-  const pontos=[[-4,-5],[5,-7],[-9,3],[8,6],[0,-14],[-14,-12],[15,-3],[-6,15],[12,17],[19,-18]];
+  bloco(140,1,140,0,-1,0,chaoM);
+  for(const k of [-1,1]){bloco(1,18,140,k*70,0,0,parede);bloco(140,18,1,0,0,k*70,parede)}
+  const pontos=[];
+  for(let x=-60;x<=60;x+=15)for(let z=-60;z<=60;z+=15)if(x||z)pontos.push([x+(x*7+z*3)%5,z+(x*3+z*11)%5]);
   pontos.forEach(([x,z],i)=>{
     if(n===0){bloco(1.4,11,1.4,x,0,z,tronco);bloco(5,1.5,5,x,11,z,folha);bloco(3,.4,3,x,5,z,tabua)}
     if(n===1){bloco(2.2,14,2.2,x,0,z,parede);bloco(4,.5,4,x,2.5+i%3*2.5,z,parede);bloco(.3,.9,.3,x+1.3,1,z+1.3,cristal)}
     if(n===2){const h=2+i%4*2;bloco(4,h,4,x,0,z,parede);bloco(2,h+3,1.5,x+3,0,z,chaoM)}
   });
-  rig.position.set(0,1.5,0);vel.set(0,0,0);
+  for(const [x,h,z,w] of [[0,3,-4,4],[-12,6,-3,3],[11,8,-12,5],[-18,4,12,6],[3,2,9,3],[20,6,8,4]])bloco(w,h,1.5,x,0,z,parede);
+  juntar();rig.position.set(0,1.5,0);vel.set(0,0,0);
 }
 function rodada(t){
   if(!fim)fim=t+240000;
@@ -77,8 +88,8 @@ function trocar(n,t){
 function setup(){
   renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
   renderer.setPixelRatio(+$('graf').value);document.body.appendChild(renderer.domElement);
-  scene=new THREE.Scene();scene.background=new THREE.Color(0x9fd8e8);scene.fog=new THREE.Fog(0x9fd8e8,20,75);
-  cam=new THREE.PerspectiveCamera(85,1,.05,100);
+  scene=new THREE.Scene();scene.background=new THREE.Color(0x9fd8e8);scene.fog=new THREE.Fog(0x9fd8e8,30,120);
+  cam=new THREE.PerspectiveCamera(85,1,.05,130);
   rig=new THREE.Group();rig.position.set(0,1.5,0);rig.add(cam);scene.add(rig);
   ceu=new THREE.Group();scene.add(ceu);
   scene.add(new THREE.HemisphereLight(0xffffff,0x35523a,1.1));
@@ -87,7 +98,7 @@ function setup(){
   for(let h=0;h<2;h++){
     const g=new THREE.Group();
     for(let i=0;i<21;i++)g.add(new THREE.Object3D());
-    const luva=new THREE.InstancedMesh(new THREE.CylinderGeometry(1,1,1,7),cor(0x3a302b),24), juntas=new THREE.InstancedMesh(new THREE.SphereGeometry(1,7,5),cor(0x6b5a50),21);
+    const luva=new THREE.InstancedMesh(new THREE.CylinderGeometry(1,1,1,7),cor(0x4a2f1f),24), juntas=new THREE.InstancedMesh(new THREE.SphereGeometry(1,7,5),cor(0x26201e),22);
     luva.frustumCulled=juntas.frustumCulled=false;g.add(luva,juntas);g.visible=false;rig.add(g);maos.push({g,luva,juntas});
     const marca=new THREE.Mesh(new THREE.SphereGeometry(.05,8,6),new THREE.MeshBasicMaterial({color:0x39ff88,depthTest:false}));
     marca.visible=false;marca.renderOrder=9;scene.add(marca);
@@ -104,41 +115,48 @@ function look(){
   cam.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(V().set(0,1,0),yawOff));
 }
 
+let ocupado=false,pose,impulso=0;
 function track(t){
-  const v=$('v');if(v.currentTime===lastVideo||t-ultimo<45)return;lastVideo=v.currentTime;ultimo=t;
-  const res=tracker.detectForVideo(v,t), w=v.videoWidth, h=v.videoHeight, f=w/2/Math.tan(THREE.MathUtils.degToRad(32.5));
-  const livres=uso==='2'?[...res.landmarks]:res.landmarks.slice(0,1);
-  rig.updateMatrixWorld(true);
-  const centro=lm=>rig.worldToLocal(cam.localToWorld(V().set(lm[9].x-.5,.5-lm[9].y,-.7)));
+  const v=$('v');
+  if(ocupado||v.currentTime===lastVideo||t-ultimo<33)return;
+  lastVideo=v.currentTime;ultimo=t;ocupado=true;pose=cam.quaternion.clone();tracker(v,t);
+}
+function aplicar(achadas){
+  ocupado=false;
+  const v=$('v'), w=v.videoWidth, h=v.videoHeight, f=w/2/Math.tan(THREE.MathUtils.degToRad(32.5)), agora=performance.now();
+  const livres=uso==='2'?[...achadas]:achadas.slice(0,1);
+  const centro=lm=>V().set(lm[9].x-.5,.5-lm[9].y,-.7).applyQuaternion(pose);
   hands.forEach((m,n)=>{
-    if((uso==='d'&&n===0)||(uso==='e'&&n===1))return;
-    let lm;
-    if(livres.length){
-      let melhor=0;
-      if(m.g.visible){const dist=l=>centro(l).distanceTo(m.pos[9]);livres.forEach((l,i)=>{if(dist(l)<dist(livres[melhor]))melhor=i})}
-      lm=livres.splice(melhor,1)[0];
-    }
-    if(!lm)return;
-    m.visto=t;
-    const size=Math.max(Math.hypot((lm[9].x-lm[0].x)*w,(lm[9].y-lm[0].y)*h),1), d=THREE.MathUtils.clamp(.09*f/size,.2,.9)*1.7;
-    lm.forEach((p,i)=>m.pos[i].copy(rig.worldToLocal(cam.localToWorld(V().set((p.x-.5)*w*d/f,-(p.y-.5)*h*d/f,-d-p.z*w*d/f)))));
-    if(!m.g.visible){m.pos.forEach((p,i)=>m.g.children[i].position.copy(p));m.g.visible=true}
+    if((uso==='d'&&n===0)||(uso==='e'&&n===1)||!livres.length)return;
+    let k=0;
+    if(m.g.visible){const dist=l=>centro(l).distanceTo(m.pos[9]);livres.forEach((l,i)=>{if(dist(l)<dist(livres[k]))k=i})}
+    const lm=livres.splice(k,1)[0];
+    const size=Math.max(Math.hypot((lm[9].x-lm[0].x)*w,(lm[9].y-lm[0].y)*h),1), d=THREE.MathUtils.clamp(.09*f/size,.2,.9)*2;
+    lm.forEach((p,i)=>m.pos[i].set((p.x-.5)*w*d/f,-(p.y-.5)*h*d/f,-d-p.z*w*d/f).applyQuaternion(pose));
+    if(!m.g.visible){m.pos.forEach((p,i)=>m.g.children[i].position.copy(p));m.g.visible=true;m.ay=null}
+    const y=-(lm[9].y-.5)*h*d/f, queda=m.ay===null?0:(m.ay-y)/Math.max((agora-m.visto)/1000,.03);
+    m.ay=y;m.visto=agora;
     const dd=(a,b)=>Math.hypot((lm[a].x-lm[b].x)*w,(lm[a].y-lm[b].y)*h);
     const dobrados=[8,12,16,20].filter(i=>dd(i,0)<dd(i-2,0)*1.15).length;
     if(dobrados>=3)m.fechada=true;else if(dobrados<=1)m.fechada=false;
+    if(queda>.9&&chao&&!m.preso&&agora-impulso>250){
+      impulso=agora;
+      const yaw=new THREE.Euler().setFromQuaternion(cam.quaternion,'YXZ').y, forca=Math.min(3+queda*1.8,9);
+      vel.set(-Math.sin(yaw)*forca,4,-Math.cos(yaw)*forca);chao=false;
+    }
   });
 }
 function perto(p){
   for(const s of solids){
     const q=V().set(THREE.MathUtils.clamp(p.x,s.x-s.w,s.x+s.w),THREE.MathUtils.clamp(p.y,s.b,s.h),THREE.MathUtils.clamp(p.z,s.z-s.d,s.z+s.d));
-    if(q.distanceTo(p)<.45)return true;
+    if(q.distanceTo(p)<.8)return true;
   }
   return false;
 }
 function fisica(t,dt){
   const p=rig.position, ant=p.clone(), puxao=V();let presas=0;
   hands.forEach(m=>{
-    if(m.g.visible&&t-m.visto>350){m.g.visible=false;m.fechada=false}
+    if(m.g.visible&&t-m.visto>450){m.g.visible=false;m.fechada=false}
     if(m.g.visible)m.pos.forEach((q,i)=>{const c=m.g.children[i].position;c.lerp(q,1-Math.exp(-(9+Math.min(c.distanceTo(q)*350,35))*dt))});
     rig.updateMatrixWorld(true);
     const a=m.g.children[9].getWorldPosition(V());
@@ -178,9 +196,10 @@ function osso(im,i,a,b,r){
 function vestir(){
   maos.forEach(({g,luva,juntas})=>{
     if(!g.visible)return;const p=g.children.slice(0,21).map(c=>c.position);
-    OSSOS.forEach(([a,b],i)=>osso(luva,i,p[a],p[b],i>19||a===0?.017:.011));
-    const braco=p[0].clone().add(p[0].clone().sub(p[9]).multiplyScalar(2.2));braco.y-=.08;osso(luva,23,braco,p[0],.032);
-    p.forEach((q,i)=>{peca.position.copy(q);peca.quaternion.identity();peca.scale.setScalar(i?.012:.026);peca.updateMatrix();juntas.setMatrixAt(i,peca.matrix)});
+    OSSOS.forEach(([a,b],i)=>osso(luva,i,p[a],p[b],i>19||a===0?.032:.021));
+    const braco=p[0].clone().add(p[0].clone().sub(p[9]).multiplyScalar(2.2));braco.y-=.08;osso(luva,23,braco,p[0],.065);
+    p.forEach((q,i)=>{peca.position.copy(q);peca.quaternion.identity();peca.scale.setScalar(i?(i%4?.022:.027):.045);peca.updateMatrix();juntas.setMatrixAt(i,peca.matrix)});
+    peca.position.copy(p[0]).add(p[9]).multiplyScalar(.5);peca.scale.setScalar(.055);peca.updateMatrix();juntas.setMatrixAt(21,peca.matrix);
     luva.instanceMatrix.needsUpdate=juntas.instanceMatrix.needsUpdate=true;
   });
 }
@@ -189,23 +208,13 @@ function frame(t){
   look();track(t);rodada(t);fisica(t,dt);
   vestir();
   const w=innerWidth,h=innerHeight;
-  if(tela!==w+'x'+h){
-    tela=w+'x'+h;renderer.setSize(w,h);const q=renderer.getPixelRatio();
-    rt?.dispose();rt=new THREE.WebGLRenderTarget(w*q|0,h*q|0);
-    if(!telaCena){
-      lente=new THREE.ShaderMaterial({uniforms:{t:{value:null},s:{value:opDist}},
-        vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
-        fragmentShader:'uniform sampler2D t;uniform float s;varying vec2 u;void main(){float e=step(.5,u.x);vec2 p=vec2(fract(u.x*2.),u.y)*2.-1.;p.x+=(e*2.-1.)*-s;vec2 q=p*(.9+.16*dot(p,p));if(max(abs(q.x),abs(q.y))>1.){gl_FragColor=vec4(0,0,0,1);return;}q=q*.5+.5;gl_FragColor=texture2D(t,vec2((q.x+e)*.5,q.y));}'});
-      telaCena=new THREE.Scene();telaCena.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),lente));telaCam=new THREE.Camera();
-    }
-    lente.uniforms.t.value=rt.texture;
-  }
-  cam.aspect=w/2/h;cam.updateProjectionMatrix();rt.scissorTest=true;
+  if(tela!==w+'x'+h){tela=w+'x'+h;renderer.setSize(w,h)}
+  renderer.setScissorTest(true);cam.aspect=w/2/h;cam.updateProjectionMatrix();
+  const afasta=opDist*w/4;
   for(const e of [0,1]){
     cam.position.set(e?.032:-.032,0,0).applyQuaternion(cam.quaternion);
-    rt.viewport.set(e*rt.width/2,0,rt.width/2,rt.height);rt.scissor.copy(rt.viewport);renderer.setRenderTarget(rt);renderer.render(scene,cam);
+    renderer.setViewport(e*w/2+(e?afasta:-afasta),0,w/2,h);renderer.setScissor(e*w/2,0,w/2,h);renderer.render(scene,cam);
   }
-  renderer.setRenderTarget(null);renderer.render(telaCena,telaCam);
   cam.position.set(0,0,0);
 }
 function step(texto,p,seg=30){
@@ -222,12 +231,23 @@ $('go').onclick=async()=>{
     v.srcObject=await step('1/4: pedindo a câmera (toque em Permitir)',navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:320,height:240}}));
     await step('2/4: ligando a câmera',v.play());
     const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
-    const m=await step('3/4: baixando o rastreador',import(base+'/vision_bundle.mjs'),60);
-    const files=await step('3/4: preparando o rastreador',m.FilesetResolver.forVisionTasks(base+'/wasm'),60);
-    const criar=delegate=>m.HandLandmarker.createFromOptions(files,{
-      baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate},
-      runningMode:'VIDEO',numHands:2});
-    tracker=await step('4/4: baixando o modelo das mãos',criar('GPU'),60).catch(()=>step('4/4: tentando sem a placa de vídeo',criar('CPU'),90));
+    
+    const model='https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+    async function criarRastreador(d){
+      const m=await import(d.base+'/vision_bundle.mjs'), f=await m.FilesetResolver.forVisionTasks(d.base+'/wasm');
+      const fazer=delegate=>m.HandLandmarker.createFromOptions(f,{baseOptions:{modelAssetPath:d.model,delegate},runningMode:'VIDEO',numHands:2});
+      return fazer('GPU').catch(()=>fazer('CPU'));
+    }
+    const codigo=criarRastreador+';let r;onmessage=async e=>{const d=e.data;if(d.base){try{r=await criarRastreador(d);postMessage({ok:1})}catch(x){postMessage({erro:x.message})}return}let lm=[];try{lm=r.detectForVideo(d.img,d.t).landmarks}catch(x){}d.img.close();postMessage({lm})}';
+    try{
+      const wk=new Worker(URL.createObjectURL(new Blob([codigo],{type:'text/javascript'})));
+      await step('3/4: preparando o rastreador das mãos',new Promise((ok,no)=>{wk.onerror=no;wk.onmessage=e=>e.data.ok?ok():no(new Error(e.data.erro));wk.postMessage({base,model})}),90);
+      wk.onmessage=e=>aplicar(e.data.lm);
+      tracker=(v,t)=>createImageBitmap(v).then(img=>wk.postMessage({img,t},[img])).catch(()=>ocupado=false);
+    }catch(x){
+      const r=await step('4/4: tentando de outro jeito',criarRastreador({base,model}),90);
+      tracker=(v,t)=>aplicar(r.detectForVideo(v,t).landmarks);
+    }
     setup();uso=$('uso').value;opDist=+$('dist').value;$('menu').remove();
     const c=document.createElement('button');c.textContent='Centralizar';c.style.cssText='position:fixed;top:4px;left:50%;transform:translateX(-50%);font-size:13px;padding:6px 12px;opacity:.6';
     c.onclick=()=>yawOff-=new THREE.Euler().setFromQuaternion(cam.quaternion,'YXZ').y;document.body.appendChild(c);renderer.setAnimationLoop(frame);
