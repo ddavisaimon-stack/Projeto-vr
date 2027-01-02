@@ -13,7 +13,7 @@ video{position:fixed;width:2px;height:2px;opacity:0}
 </head>
 <body>
 <div id="menu">
-<h1>Selva VR</h1><p>Versão 6</p>
+<h1>Selva VR</h1><p>Versão 7</p>
 <p>Deite o celular, toque em começar e coloque no VR Box com a câmera traseira descoberta.</p>
 <p>Aproxime a mão de uma superfície e feche o punho para agarrar. Puxe a mão para se mover e solte no meio do movimento para pegar impulso.</p>
 <p><label>Mãos <select id="uso"><option value="2">as duas</option><option value="d">só a direita</option><option value="e">só a esquerda</option></select></label></p>
@@ -26,7 +26,7 @@ video{position:fixed;width:2px;height:2px;opacity:0}
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script>
 const $=id=>document.getElementById(id), V=()=>new THREE.Vector3();
-let ultimo=0,tela='',renderer,scene,cam,rig,tracker,orient,last=0,lastVideo=-1;
+let uso='2',opDist=0,ultimo=0,tela='',renderer,scene,cam,rig,tracker,orient,last=0,lastVideo=-1;
 const hands=[];
 
 const solids=[],alvos=[],UP=new THREE.Vector3(0,1,0);
@@ -107,7 +107,7 @@ function look(){
 function track(t){
   const v=$('v');if(v.currentTime===lastVideo||t-ultimo<45)return;lastVideo=v.currentTime;ultimo=t;
   const res=tracker.detectForVideo(v,t), w=v.videoWidth, h=v.videoHeight, f=w/2/Math.tan(THREE.MathUtils.degToRad(32.5));
-  const uso=$('uso').value, livres=uso==='2'?[...res.landmarks]:res.landmarks.slice(0,1);
+  const livres=uso==='2'?[...res.landmarks]:res.landmarks.slice(0,1);
   rig.updateMatrixWorld(true);
   const centro=lm=>rig.worldToLocal(cam.localToWorld(V().set(lm[9].x-.5,.5-lm[9].y,-.7)));
   hands.forEach((m,n)=>{
@@ -193,7 +193,7 @@ function frame(t){
     tela=w+'x'+h;renderer.setSize(w,h);const q=renderer.getPixelRatio();
     rt?.dispose();rt=new THREE.WebGLRenderTarget(w*q|0,h*q|0);
     if(!telaCena){
-      lente=new THREE.ShaderMaterial({uniforms:{t:{value:null},s:{value:+$('dist').value}},
+      lente=new THREE.ShaderMaterial({uniforms:{t:{value:null},s:{value:opDist}},
         vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
         fragmentShader:'uniform sampler2D t;uniform float s;varying vec2 u;void main(){float e=step(.5,u.x);vec2 p=vec2(fract(u.x*2.),u.y)*2.-1.;p.x+=(e*2.-1.)*-s;vec2 q=p*(.9+.16*dot(p,p));if(max(abs(q.x),abs(q.y))>1.){gl_FragColor=vec4(0,0,0,1);return;}q=q*.5+.5;gl_FragColor=texture2D(t,vec2((q.x+e)*.5,q.y));}'});
       telaCena=new THREE.Scene();telaCena.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),lente));telaCam=new THREE.Camera();
@@ -228,7 +228,7 @@ $('go').onclick=async()=>{
       baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate},
       runningMode:'VIDEO',numHands:2});
     tracker=await step('4/4: baixando o modelo das mãos',criar('GPU'),60).catch(()=>step('4/4: tentando sem a placa de vídeo',criar('CPU'),90));
-    setup();$('menu').remove();
+    setup();uso=$('uso').value;opDist=+$('dist').value;$('menu').remove();
     const c=document.createElement('button');c.textContent='Centralizar';c.style.cssText='position:fixed;top:4px;left:50%;transform:translateX(-50%);font-size:13px;padding:6px 12px;opacity:.6';
     c.onclick=()=>yawOff-=new THREE.Euler().setFromQuaternion(cam.quaternion,'YXZ').y;document.body.appendChild(c);renderer.setAnimationLoop(frame);
     navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{});
